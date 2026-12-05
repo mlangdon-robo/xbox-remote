@@ -1,0 +1,267 @@
+# Xbox remote listener.
+# A held button moves toward the matching workspace limit until stop_motion().
+# posx is X, Y, Z, A, B, C (mm and deg). A is roll, B is pitch.
+# Globals are written above this file when the task runs.
+
+speed_perc = Global_speed_perc
+fixed = Global_fixed
+
+
+def cross_vector(_posx1, _posx2):
+    x1 = _posx1[0]
+    y1 = _posx1[1]
+    z1 = _posx1[2]
+    x2 = _posx2[0]
+    y2 = _posx2[1]
+    z2 = _posx2[2]
+    cross = [0, 0, 0]
+    cross[0] = (y1 * z2) - (z1 * y2)
+    cross[1] = (z1 * x2) - (x1 * z2)
+    cross[2] = (x1 * y2) - (y1 * x2)
+    return cross
+
+
+def fixed_orientation(end_pose):
+    R = get_current_rotm()
+    pose, sol = get_current_posx()
+    target_point = [
+        pose[0] + R[0][2] * Global_look_distance,
+        pose[1] + R[1][2] * Global_look_distance,
+        pose[2] + R[2][2] * Global_look_distance,
+    ]
+    uz_x = target_point[0] - end_pose[0]
+    uz_y = target_point[1] - end_pose[1]
+    uz_z = target_point[2] - end_pose[2]
+    distance = sqrt(uz_x * uz_x + uz_y * uz_y + uz_z * uz_z)
+    if distance < 0.001:
+        return posx(end_pose[0], end_pose[1], end_pose[2], pose[3], pose[4], pose[5])
+    uz = [uz_x / distance, uz_y / distance, uz_z / distance]
+    ux_temp = [0, 0, 1]
+    uy = cross_vector(uz, ux_temp)
+    ux = cross_vector(uy, uz)
+    Rn = [
+        [ux[0], uy[0], uz[0]],
+        [ux[1], uy[1], uz[1]],
+        [ux[2], uy[2], uz[2]],
+    ]
+    eul_angles = rotm2eul(Rn)
+    return posx(end_pose[0], end_pose[1], end_pose[2], eul_angles[0], eul_angles[1], eul_angles[2])
+
+
+def move_linear(pose):
+    global fixed
+    if fixed:
+        pose = fixed_orientation(pose)
+    amovel(pose, v=Global_v_max, a=Global_a_max)
+
+
+def left():
+    pose, sol = get_current_posx()
+    pose[1] = Global_y_min
+    move_linear(pose)
+
+
+def right():
+    pose, sol = get_current_posx()
+    pose[1] = Global_y_max
+    move_linear(pose)
+
+
+def up():
+    pose, sol = get_current_posx()
+    pose[2] = Global_z_max
+    move_linear(pose)
+
+
+def down():
+    pose, sol = get_current_posx()
+    pose[2] = Global_z_min
+    move_linear(pose)
+
+
+def zoom_in():
+    pose, sol = get_current_posx()
+    pose[0] = Global_x_max
+    move_linear(pose)
+
+
+def zoom_out():
+    pose, sol = get_current_posx()
+    pose[0] = Global_x_min
+    move_linear(pose)
+
+
+def r_increase():
+    pose, sol = get_current_posx()
+    pose[3] = Global_r_min
+    pose[4] = 90
+    pose[5] = 180
+    amovel(pose, v=Global_v_max, a=Global_a_max)
+
+
+def r_decrease():
+    pose, sol = get_current_posx()
+    pose[3] = Global_r_max
+    pose[4] = 90
+    pose[5] = 180
+    amovel(pose, v=Global_v_max, a=Global_a_max)
+
+
+def t_increase():
+    pose, sol = get_current_posx()
+    pose[4] = Global_t_max
+    amovel(pose, v=Global_v_max, a=Global_a_max)
+
+
+def t_decrease():
+    pose, sol = get_current_posx()
+    pose[4] = Global_t_min
+    amovel(pose, v=Global_v_max, a=Global_a_max)
+
+
+def stop_motion():
+    stop(DR_SSTOP)
+
+
+def increase_speed():
+    global speed_perc
+    if speed_perc < 100:
+        speed_perc = speed_perc + 10
+        if speed_perc > 100:
+            speed_perc = 100
+        change_operation_speed(speed_perc)
+    tp_log("speed=" + str(speed_perc))
+
+
+def decrease_speed():
+    global speed_perc
+    if speed_perc > 1:
+        speed_perc = speed_perc - 10
+        if speed_perc < 1:
+            speed_perc = 1
+        change_operation_speed(speed_perc)
+    tp_log("speed=" + str(speed_perc))
+
+
+def enable_fixed_position():
+    global fixed
+    fixed = True
+    tp_log("fixed=True")
+
+
+def disable_fixed_position():
+    global fixed
+    fixed = False
+    tp_log("fixed=False")
+
+
+def toggle_fixed_position():
+    global fixed
+    if fixed:
+        fixed = False
+    else:
+        fixed = True
+    tp_log("fixed=" + str(fixed))
+
+
+def crazy_zoom():
+    if not Global_enable_crazy_zoom:
+        tp_log("crazy_zoom ignored")
+        return
+    i = 0
+    while i < 4:
+        movel(posx(0, 0, 100, 0, 0, 0), v=Global_v_max * 5, a=Global_a_max * 3, r=5, mod=DR_MV_MOD_REL, ref=DR_TOOL)
+        movel(posx(0, 0, -50, 0, 0, 0), v=Global_v_max * 5, a=Global_a_max * 3, r=5, mod=DR_MV_MOD_REL, ref=DR_TOOL)
+        i = i + 1
+
+
+def dispatch_xbox(cmd):
+    if cmd == "left()":
+        left()
+    elif cmd == "right()":
+        right()
+    elif cmd == "up()":
+        up()
+    elif cmd == "down()":
+        down()
+    elif cmd == "zoom_in()":
+        zoom_in()
+    elif cmd == "zoom_out()":
+        zoom_out()
+    elif cmd == "r_increase()":
+        r_increase()
+    elif cmd == "r_decrease()":
+        r_decrease()
+    elif cmd == "t_increase()":
+        t_increase()
+    elif cmd == "t_decrease()":
+        t_decrease()
+    elif cmd == "stop_motion()":
+        stop_motion()
+    elif cmd == "increase_speed()":
+        increase_speed()
+    elif cmd == "decrease_speed()":
+        decrease_speed()
+    elif cmd == "toggle_fixed_position()":
+        toggle_fixed_position()
+    elif cmd == "enable_fixed_position()":
+        enable_fixed_position()
+    elif cmd == "disable_fixed_position()":
+        disable_fixed_position()
+    elif cmd == "crazy_zoom()":
+        crazy_zoom()
+    elif cmd == "ping()":
+        tp_log("xbox ping")
+    else:
+        tp_log("unknown xbox cmd " + cmd)
+
+
+def xbox_remote_start(move_home):
+    global speed_perc
+    global fixed
+    speed_perc = Global_speed_perc
+    fixed = Global_fixed
+    set_singular_handling(DR_VAR_VEL)
+    change_operation_speed(speed_perc)
+    if Global_apply_tcp:
+        set_tcp(Global_tcp_name)
+    if move_home:
+        movej(
+            posj(Global_home[0], Global_home[1], Global_home[2], Global_home[3], Global_home[4], Global_home[5]),
+            v=Global_home_vel,
+            a=Global_home_acc,
+        )
+        mwait()
+    tp_popup("Xbox remote waiting on port " + str(Global_port), DR_PM_MESSAGE)
+    sock = server_socket_open(Global_port)
+    tp_log("Xbox client connected")
+    buf = ""
+    while True:
+        res, rx_data = server_socket_read(sock)
+        if res < 0:
+            tp_log("Xbox client lost (" + str(res) + ")")
+            server_socket_close(sock)
+            tp_popup("Xbox remote waiting on port " + str(Global_port), DR_PM_MESSAGE)
+            sock = server_socket_open(Global_port)
+            tp_log("Xbox client connected")
+            buf = ""
+            continue
+        if rx_data is None:
+            continue
+        chunk = rx_data.decode()
+        chunk = chunk.replace("\x00", "")
+        chunk = chunk.replace("\r", "")
+        chunk = chunk.replace("\n", "")
+        buf = buf + chunk
+        if len(buf) > 1024:
+            buf = ""
+            tp_log("Xbox command buffer reset")
+            continue
+        while True:
+            end = buf.find(")")
+            if end < 0:
+                break
+            cmd = buf[: end + 1].strip()
+            buf = buf[end + 1 :]
+            if len(cmd) >= 3:
+                dispatch_xbox(cmd)

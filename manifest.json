@@ -1,0 +1,9 @@
+{
+    "name": "Xbox Remote",
+    "packageName": "com.dsg.xboxremote",
+    "version": "1.0.0",
+    "sdkVersion": "4",
+    "icon": "assets/images/icon.png",
+    "drscModulePackageFile": "drsc_com.dsg.xboxremote.dm",
+    "drcfModulePackageFile": ""
+}

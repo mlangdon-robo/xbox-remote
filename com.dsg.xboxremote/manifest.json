@@ -1,0 +1,41 @@
+{
+    "main": "index.bundle.js",
+    "usesPermissions": [],
+    "supportedLanguages": ["en"],
+    "requiredPackageNames": [],
+    "type": "USER_COMMAND",
+    "screens": [
+        {
+            "name": "Xbox Remote",
+            "id": "MainScreen",
+            "messageFilters": [
+                {
+                    "action": "dart.message.action.MAIN",
+                    "category": "dart.message.category.SCREEN"
+                }
+            ]
+        },
+        {
+            "name": "Xbox Remote",
+            "id": "xbox_remote",
+            "messageFilters": [
+                {
+                    "action": "com.dart.module.taskeditor.action.USER_COMMAND_V2",
+                    "category": "dart.message.category.PIP_SCREEN"
+                }
+            ]
+        }
+    ],
+    "services": [
+        {
+            "name": "Xbox Remote service",
+            "id": "xbox_remote",
+            "messageFilters": [
+                {
+                    "action": "com.dart.module.taskeditor.action.USER_COMMAND_V2",
+                    "category": "dart.message.category.SERVICE"
+                }
+            ]
+        }
+    ]
+}

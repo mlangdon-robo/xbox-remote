@@ -1,0 +1,95 @@
+# sub3.drl — DI 1–2: roll (±C / r in posx). DI 3–4: pitch (±B / p in posx).
+#           posx(X,Y,Z,A,B,C)=w,p,r deg; tool-relative ref=DR_TOOL.
+#           DI 5–8: +X / -X / +Y / -Y tool jogs while held.
+#           DI 9 & 10 both low (falling edge): move down in -Z until contact.
+#           DI 11 & 12 both high (rising edge): +100 mm +Z then return move in tool frame.
+# Uses: get_digital_inputs, speedl, movel, posx, set_velx, set_accx, begin_blend, wait.
+
+VEL_LIN_TCP = 25.0
+VEL_ROT_TCP = 10.0
+Z_STEP_MM = 100.0
+Z_STEP_UP = -100.0
+BLEND_R = 12
+VEL_TCP = 20
+ACC_TCP = 25
+POLL_S = 0.05
+# Contact search params (tool -Z).
+CONTACT_SEARCH_VEL_Z = 15.0
+CONTACT_FORCE_MIN_N = 5.0
+CONTACT_TIMEOUT_S = 5.0
+# Packed DI9..DI10 (LSB..MSB): both LOW => 0b00
+BOTH_9_10_LOW = 0
+# Packed DI11..DI12 (LSB..MSB): both ON => 0b11
+BOTH_11_12 = 3
+
+set_velx(VEL_TCP)
+set_accx(ACC_TCP)
+begin_blend(radius=BLEND_R)
+
+# Tool-relative velocity vectors for speedl; index i = DI (i+1); bits from get_digital_inputs(1,8)
+jog_vels = [
+    [0, 0, 0, VEL_ROT_TCP, 0, 0],
+    [0, 0, 0, -VEL_ROT_TCP, 0, 0],
+    [0, 0, 0, 0, VEL_ROT_TCP, 0],
+    [0, 0, 0, 0, -VEL_ROT_TCP, 0],
+    [VEL_LIN_TCP, 0, 0, 0, 0, 0],
+    [-VEL_LIN_TCP, 0, 0, 0, 0, 0],
+    [0, VEL_LIN_TCP, 0, 0, 0, 0],
+    [0, -VEL_LIN_TCP, 0, 0, 0, 0],
+]
+d_pz = posx(0, 0, Z_STEP_MM, 0, 0, 0)
+d_nz = posx(0, 0, Z_STEP_UP, 0, 0, 0)
+
+def move_down_until_contact():
+    # Stop any prior velocity command before entering contact search.
+    speedl([0, 0, 0, 0, 0, 0], acc=ACC_TCP, time=POLL_S)
+
+    steps = int(CONTACT_TIMEOUT_S / POLL_S)
+    for _ in range(steps):
+        speedl([0, 0, -CONTACT_SEARCH_VEL_Z, 0, 0, 0], acc=ACC_TCP, time=POLL_S)
+        if check_force_condition(DR_AXIS_Z, min=CONTACT_FORCE_MIN_N, ref=DR_TOOL):
+            break
+        wait(POLL_S)
+
+    # Explicit stop after contact (or timeout).
+    speedl([0, 0, 0, 0, 0, 0], acc=ACC_TCP, time=POLL_S)
+
+prev_both_9_10_low = OFF
+prev_both_11_12 = OFF
+
+Global_home = posj(70, 0, 90, 0, 90, 0)
+movej(Global_home, v=10, a=5)
+mwait()
+
+while True:
+    r910 = get_digital_inputs(9, 10)
+    if r910 < 0:
+        r910 = 0
+    cur_both_9_10_low = ON if r910 == BOTH_9_10_LOW else OFF
+    if cur_both_9_10_low == ON and prev_both_9_10_low == OFF:
+        move_down_until_contact()
+    prev_both_9_10_low = cur_both_9_10_low
+
+    r18 = get_digital_inputs(1, 8)
+    if r18 < 0:
+        r18 = 0
+    cmd_vel = [0, 0, 0, 0, 0, 0]
+    for i in range(8):
+        if (r18 >> i) & 1:
+            for j in range(6):
+                cmd_vel[j] = cmd_vel[j] + jog_vels[i][j]
+    speedl(cmd_vel, acc=ACC_TCP, time=POLL_S)
+
+    r1112 = get_digital_inputs(11, 12)
+    if r1112 < 0:
+        r1112 = 0
+    cur_both = ON if r1112 == BOTH_11_12 else OFF
+
+    if cur_both == ON and prev_both_11_12 == OFF:
+        movel(d_pz, ref=DR_TOOL, mod=DR_MV_MOD_REL, vel=VEL_TCP, acc=ACC_TCP, r=BLEND_R)
+        wait(1.0)
+        movel(d_nz, ref=DR_TOOL, mod=DR_MV_MOD_REL, vel=VEL_TCP, acc=ACC_TCP, r=BLEND_R)
+
+    prev_both_11_12 = cur_both
+
+    wait(POLL_S)

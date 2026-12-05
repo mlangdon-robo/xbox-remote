@@ -1,0 +1,6 @@
+.DS_Store
+node_modules/
+com.dsg.xboxremote/node_modules/
+com.dsg.xboxremote/build/
+com.dsg.xboxremote/output/
+output/
